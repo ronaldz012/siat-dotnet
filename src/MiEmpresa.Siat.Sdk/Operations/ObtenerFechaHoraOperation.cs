@@ -21,7 +21,7 @@ public sealed class ObtenerFechaHoraOperation(ISiatClient client)
             "sincronizarFechaHora", ParametricaSolicitudSoap.From(request));
 
         var resp = await client.PostSoapXmlAsync<FechaHoraSoapResponse>(
-            "FacturacionSincronizacion", xml, token, request.Ambiente, payloadOnly: true, ct);
+            "FacturacionSincronizacion", xml, token, request.Ambiente, request.Version, payloadOnly: true, ct);
 
         return new FechaHoraResponse
         {

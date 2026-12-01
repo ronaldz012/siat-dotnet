@@ -1,11 +1,13 @@
 namespace MiEmpresa.Siat.Sdk.Operations;
 
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Xml;
 using System.Xml.Serialization;
 
 using MiEmpresa.Siat.Sdk.Clients;
+using MiEmpresa.Siat.Sdk.Cuf;
 using MiEmpresa.Siat.Sdk.Hashing;
 using MiEmpresa.Siat.Sdk.Models;
 using MiEmpresa.Siat.Sdk.Models.Requests;
@@ -23,30 +25,29 @@ public sealed class EmitirFacturaComputarizadaOperation
 
     public async Task<EmisionResponse> EjecutarAsync(FacturaRequest request, string token, CancellationToken ct)
     {
-        var facturaXml = ConstruirFacturaXml(request);
+        var facturaXml = ConstruirFacturaXml(request, out var cufGenerado);
         var (hashArchivo, archivoBase64) = HashCalculator.ComprimirYHashear(facturaXml);
 
         var soapRequest = new FacturaSoapRequest
         {
             SolicitudServicioRecepcionFactura = new SolicitudServicioRecepcionFactura
             {
-                SolicitudRecepcion = new SolicitudRecepcion
-                {
-                    CodigoAmbiente = (int)request.Cabecera.Ambiente,
-                    CodigoModalidad = (int)Modalidad.ComputarizadaEnLinea,
-                    CodigoSistema = request.Cabecera.CodigoSistema,
-                    Nit = request.Cabecera.NitEmisor,
-                    CodigoSucursal = request.Cabecera.CodigoSucursal,
-                    CodigoPuntoVenta = request.Cabecera.CodigoPuntoVenta,
-                    CodigoDocumentoSector = request.Cabecera.CodigoDocumentoSector,
-                    TipoFacturaDocumento = (int)request.Cabecera.TipoFacturaDocumento,
-                    CodigoEmision = (int)request.Cabecera.CodigoEmision,
-                    Cuis = request.Cabecera.Cuis,
-                    Cufd = request.Cabecera.Cufd,
-                    FechaEnvio = DateTime.Now,
-                    Archivo = archivoBase64,
-                    HashArchivo = hashArchivo
-                }
+                CodigoAmbiente = (int)request.Cabecera.Ambiente,
+                CodigoDocumentoSector = request.Cabecera.CodigoDocumentoSector,
+                CodigoEmision = (int)request.Cabecera.CodigoEmision,
+                CodigoModalidad = (int)request.Cabecera.Modalidad,
+                CodigoPuntoVenta = request.Cabecera.CodigoPuntoVenta,
+                CodigoSistema = request.Cabecera.CodigoSistema,
+                CodigoSucursal = request.Cabecera.CodigoSucursal,
+                Cufd = request.Cabecera.Cufd,
+                Cuis = request.Cabecera.Cuis,
+                Nit = request.Cabecera.NitEmisor,
+                TipoFacturaDocumento = (int)request.Cabecera.TipoFacturaDocumento,
+                Archivo = archivoBase64,
+                // El SIN valida contra hora local de Bolivia (UTC-4) con 5 min de tolerancia:
+                // el documento ya trae la fecha de emisión local y el envío es el mismo instante.
+                FechaEnvio = request.Cabecera.FechaEmision.ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture),
+                HashArchivo = hashArchivo
             }
         };
 
@@ -57,85 +58,109 @@ public sealed class EmitirFacturaComputarizadaOperation
             soapRequest,
             token,
             request.Cabecera.Ambiente,
+            request.Cabecera.Version,
             ct);
 
-        return MapearRespuesta(response);
+        return MapearRespuesta(response, cufGenerado);
     }
 
-    private static string ConstruirFacturaXml(FacturaRequest request)
+    private static string ConstruirFacturaXml(FacturaRequest request, out string cuf)
     {
+        var (cabecera, cufCalculado) = MapearCabecera(request.Cabecera);
+        cuf = cufCalculado;
+
         var factura = new FacturaComputarizada
         {
-            Cabecera = MapearCabecera(request.Cabecera),
+            Cabecera = cabecera,
             Detalle = request.Detalles.Select(MapearDetalle).ToArray()
         };
 
         var serializer = new XmlSerializer(typeof(FacturaComputarizada));
-        using var stringWriter = new StringWriter();
+        using var stringWriter = new Utf8StringWriter();
         using var xmlWriter = XmlWriter.Create(stringWriter, new XmlWriterSettings
         {
             Indent = true,
-            OmitXmlDeclaration = true,
+            OmitXmlDeclaration = false,
             Encoding = Encoding.UTF8
         });
         serializer.Serialize(xmlWriter, factura);
         return stringWriter.ToString();
     }
 
-    private static FacturaCabeceraXml MapearCabecera(FacturaCabeceraRequest c)
+    /// <summary>
+    /// StringWriter declara UTF-16 por defecto; el archivo se comprime como UTF-8, así que
+    /// la declaración XML debe ser UTF-8 (el SIN valida el documento con ese encoding).
+    /// </summary>
+    private sealed class Utf8StringWriter : StringWriter
     {
-        return new FacturaCabeceraXml
+        public override Encoding Encoding => Encoding.UTF8;
+    }
+
+    private static (FacturaCabeceraXml Xml, string Cuf) MapearCabecera(FacturaCabeceraRequest c)
+    {
+        var cuf = CufGenerator.Generar(
+            nit: c.NitEmisor,
+            fechaEmision: c.FechaEmision,
+            codigoSucursal: c.CodigoSucursal,
+            codigoModalidad: (int)c.Modalidad,
+            codigoEmision: (int)c.CodigoEmision,
+            tipoFacturaDocumento: (int)c.TipoFacturaDocumento,
+            codigoDocumentoSector: c.CodigoDocumentoSector,
+            numeroFactura: c.NumeroFactura,
+            codigoPuntoVenta: c.CodigoPuntoVenta,
+            cufdCodigoControl: c.CufdCodigoControl);
+
+        // Orden exacto del XSD (facturaComputarizadaCompraVenta).
+        var xml = new FacturaCabeceraXml
         {
             NitEmisor = c.NitEmisor,
             RazonSocialEmisor = c.RazonSocialEmisor,
             Municipio = c.Municipio,
             Telefono = c.Telefono,
             NumeroFactura = c.NumeroFactura,
+            Cuf = cuf,
             Cufd = c.Cufd,
             CodigoSucursal = c.CodigoSucursal,
+            Direccion = c.Direccion ?? string.Empty,
             CodigoPuntoVenta = c.CodigoPuntoVenta,
-            FechaEmision = c.FechaEmision.ToString("yyyy-MM-ddTHH:mm:ss"),
+            FechaEmision = c.FechaEmision.ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture),
             NombreRazonSocial = c.NombreRazonSocialCliente,
             CodigoTipoDocumentoIdentidad = (int)c.CodigoTipoDocumentoIdentidad,
             NumeroDocumento = c.NumeroDocumentoCliente,
+            Complemento = c.Complemento,
             CodigoCliente = c.CodigoCliente,
             CodigoMetodoPago = (int)c.CodigoMetodoPago,
             MontoTotal = c.MontoTotal,
+            MontoTotalSujetoIva = c.MontoTotalSujetoIva,
             CodigoMoneda = (int)c.CodigoMoneda,
             TipoCambio = c.TipoCambio,
             MontoTotalMoneda = c.MontoTotalMoneda,
-            MontoTotalSujetoIva = c.MontoTotalSujetoIva,
-            CodigoDocumentoSector = c.CodigoDocumentoSector,
-            TipoFacturaDocumento = (int)c.TipoFacturaDocumento,
-            CodigoEmision = (int)c.CodigoEmision,
             MontoGiftCard = c.MontoGiftCard,
             DescuentoAdicional = c.DescuentoAdicional,
             CodigoExcepcion = c.CodigoExcepcion,
-            Ccafc = c.Ccafc,
-            Leyenda = c.Leyenda,
-            Usuario = c.Usuario,
-            Direccion = c.Direccion,
-            Complemento = c.Complemento
+            Cafc = c.Ccafc,
+            Leyenda = c.Leyenda ?? string.Empty,
+            Usuario = c.Usuario ?? string.Empty,
+            CodigoDocumentoSector = c.CodigoDocumentoSector
         };
+
+        return (xml, cuf);
     }
 
-    private static FacturaDetalleXml MapearDetalle(FacturaDetalleRequest d)
+    private static FacturaDetalleXml MapearDetalle(FacturaDetalleRequest d) => new()
     {
-        return new FacturaDetalleXml
-        {
-            ActividadEconomica = d.ActividadEconomica,
-            CodigoProductoSin = d.CodigoProductoSin,
-            CodigoUnidadMedida = d.CodigoUnidadMedida,
-            Cantidad = d.Cantidad,
-            CodigoProducto = d.CodigoProducto,
-            Descripcion = d.Descripcion,
-            PrecioUnitario = d.PrecioUnitario,
-            MontoDescuento = d.MontoDescuento,
-            SubTotal = d.SubTotal,
-            NumeroImei = d.NumeroImei,
-            NumeroSerie = d.NumeroSerie
-        };
-    }
+        ActividadEconomica = d.ActividadEconomica.ToString(CultureInfo.InvariantCulture),
+        CodigoProductoSin = d.CodigoProductoSin,
+        CodigoProducto = d.CodigoProducto,
+        Descripcion = d.Descripcion,
+        Cantidad = d.Cantidad,
+        UnidadMedida = d.CodigoUnidadMedida,
+        PrecioUnitario = d.PrecioUnitario,
+        MontoDescuento = d.MontoDescuento,
+        SubTotal = d.SubTotal,
+        NumeroSerie = d.NumeroSerie,
+        NumeroImei = d.NumeroImei
+    };
 
     private static string ObtenerServicioFacturacion(int codigoDocumentoSector)
     {
@@ -150,14 +175,14 @@ public sealed class EmitirFacturaComputarizadaOperation
         };
     }
 
-    private static EmisionResponse MapearRespuesta(FacturaSoapResponse soapResp)
+    private static EmisionResponse MapearRespuesta(FacturaSoapResponse soapResp, string cufGenerado)
     {
         var resp = soapResp.RespuestaServicioFacturacion;
         return new EmisionResponse
         {
             Transaccion = resp.Transaccion,
             CodigoRecepcion = resp.CodigoRecepcion,
-            Cuf = resp.Cuf,
+            Cuf = cufGenerado,
             Mensajes = (resp.MensajesList ?? Array.Empty<SiatMensajeSoap>())
                 .Select(m => new SiatMensaje { Codigo = m.Codigo, Descripcion = m.Descripcion })
                 .ToList()
@@ -165,95 +190,100 @@ public sealed class EmitirFacturaComputarizadaOperation
     }
 }
 
-[XmlRoot("SolicitudServicioRecepcionFactura", Namespace = "https://siat.impuestos.gob.bo/")]
+/// <summary>Body de <c>recepcionFactura</c>: el payload va plano (el XSD aplana la herencia).</summary>
+[XmlRoot("recepcionFactura", Namespace = SoapEnvelopeBuilder.SiatNamespace)]
 public sealed class FacturaSoapRequest
 {
-    [XmlElement("SolicitudServicioRecepcionFactura")]
+    [XmlElement("SolicitudServicioRecepcionFactura", Namespace = "")]
     public SolicitudServicioRecepcionFactura SolicitudServicioRecepcionFactura { get; set; } = new();
 }
 
+/// <summary>Campos en el orden del WSDL (solicitudRecepcion + archivo/fechaEnvio/hashArchivo).</summary>
 public sealed class SolicitudServicioRecepcionFactura
 {
-    [XmlElement("SolicitudRecepcion")]
-    public SolicitudRecepcion SolicitudRecepcion { get; set; } = new();
-}
-
-public sealed class SolicitudRecepcion
-{
-    [XmlElement("codigoAmbiente")]
+    [XmlElement("codigoAmbiente", Namespace = "")]
     public int CodigoAmbiente { get; set; }
 
-    [XmlElement("codigoModalidad")]
-    public int CodigoModalidad { get; set; }
-
-    [XmlElement("codigoSistema")]
-    public string CodigoSistema { get; set; } = string.Empty;
-
-    [XmlElement("nit")]
-    public long Nit { get; set; }
-
-    [XmlElement("codigoSucursal")]
-    public int CodigoSucursal { get; set; }
-
-    [XmlElement("codigoPuntoVenta")]
-    public int CodigoPuntoVenta { get; set; }
-
-    [XmlElement("codigoDocumentoSector")]
+    [XmlElement("codigoDocumentoSector", Namespace = "")]
     public int CodigoDocumentoSector { get; set; }
 
-    [XmlElement("tipoFacturaDocumento")]
-    public int TipoFacturaDocumento { get; set; }
-
-    [XmlElement("codigoEmision")]
+    [XmlElement("codigoEmision", Namespace = "")]
     public int CodigoEmision { get; set; }
 
-    [XmlElement("cuis")]
-    public string Cuis { get; set; } = string.Empty;
+    [XmlElement("codigoModalidad", Namespace = "")]
+    public int CodigoModalidad { get; set; }
 
-    [XmlElement("cufd")]
+    [XmlElement("codigoPuntoVenta", Namespace = "")]
+    public int CodigoPuntoVenta { get; set; }
+
+    [XmlElement("codigoSistema", Namespace = "")]
+    public string CodigoSistema { get; set; } = string.Empty;
+
+    [XmlElement("codigoSucursal", Namespace = "")]
+    public int CodigoSucursal { get; set; }
+
+    [XmlElement("cufd", Namespace = "")]
     public string Cufd { get; set; } = string.Empty;
 
-    [XmlElement("fechaEnvio")]
-    public DateTime FechaEnvio { get; set; }
+    [XmlElement("cuis", Namespace = "")]
+    public string Cuis { get; set; } = string.Empty;
 
-    [XmlElement("archivo")]
+    [XmlElement("nit", Namespace = "")]
+    public long Nit { get; set; }
+
+    [XmlElement("tipoFacturaDocumento", Namespace = "")]
+    public int TipoFacturaDocumento { get; set; }
+
+    [XmlElement("archivo", Namespace = "")]
     public string Archivo { get; set; } = string.Empty;
 
-    [XmlElement("hashArchivo")]
+    [XmlElement("fechaEnvio", Namespace = "")]
+    public string FechaEnvio { get; set; } = string.Empty;
+
+    [XmlElement("hashArchivo", Namespace = "")]
     public string HashArchivo { get; set; } = string.Empty;
 }
 
-[XmlRoot("RespuestaServicioFacturacion", Namespace = "https://siat.impuestos.gob.bo/")]
+[XmlRoot("recepcionFacturaResponse")]
 public sealed class FacturaSoapResponse
 {
-    [XmlElement("RespuestaServicioFacturacion")]
+    [XmlElement("RespuestaServicioFacturacion", Namespace = "")]
     public RespuestaServicioFacturacionSoap RespuestaServicioFacturacion { get; set; } = new();
 }
 
+/// <summary>Respuesta de recepción (respuestaRecepcion del WSDL).</summary>
 public sealed class RespuestaServicioFacturacionSoap
 {
-    [XmlElement("transaccion")]
-    public bool Transaccion { get; set; }
+    [XmlElement("codigoDescripcion", Namespace = "")]
+    public string? CodigoDescripcion { get; set; }
 
-    [XmlElement("codigoRecepcion")]
+    [XmlElement("codigoEstado", Namespace = "")]
+    public int? CodigoEstado { get; set; }
+
+    [XmlElement("codigoRecepcion", Namespace = "")]
     public string? CodigoRecepcion { get; set; }
 
-    [XmlElement("cuf")]
-    public string? Cuf { get; set; }
-
-    [XmlArray("mensajesList")]
-    [XmlArrayItem("mensaje")]
+    [XmlElement("mensajesList", Namespace = "")]
     public SiatMensajeSoap[] MensajesList { get; set; } = Array.Empty<SiatMensajeSoap>();
+
+    [XmlElement("transaccion", Namespace = "")]
+    public bool Transaccion { get; set; }
 }
 
-[XmlRoot("Factura", Namespace = "https://siat.impuestos.gob.bo/")]
+/// <summary>
+/// Documento fiscal computarizado (XSD del SIN): sin namespace y con
+/// <c>xsi:noNamespaceSchemaLocation</c>; cabecera y detalle en el orden del esquema.
+/// </summary>
+[XmlRoot("facturaComputarizadaCompraVenta")]
 public sealed class FacturaComputarizada
 {
+    [XmlAttribute("noNamespaceSchemaLocation", Namespace = "http://www.w3.org/2001/XMLSchema-instance")]
+    public string XsiSchemaLocation { get; set; } = "facturaComputarizadaCompraVenta.xsd";
+
     [XmlElement("cabecera")]
     public FacturaCabeceraXml Cabecera { get; set; } = new();
 
-    [XmlArray("detalle")]
-    [XmlArrayItem("detalle")]
+    [XmlElement("detalle")]
     public FacturaDetalleXml[] Detalle { get; set; } = Array.Empty<FacturaDetalleXml>();
 }
 
@@ -272,13 +302,19 @@ public sealed class FacturaCabeceraXml
     public string Telefono { get; set; } = string.Empty;
 
     [XmlElement("numeroFactura")]
-    public int NumeroFactura { get; set; }
+    public long NumeroFactura { get; set; }
+
+    [XmlElement("cuf")]
+    public string Cuf { get; set; } = string.Empty;
 
     [XmlElement("cufd")]
     public string Cufd { get; set; } = string.Empty;
 
     [XmlElement("codigoSucursal")]
     public int CodigoSucursal { get; set; }
+
+    [XmlElement("direccion")]
+    public string Direccion { get; set; } = string.Empty;
 
     [XmlElement("codigoPuntoVenta")]
     public int CodigoPuntoVenta { get; set; }
@@ -295,14 +331,23 @@ public sealed class FacturaCabeceraXml
     [XmlElement("numeroDocumento")]
     public string NumeroDocumento { get; set; } = string.Empty;
 
+    [XmlElement("complemento", IsNullable = true)]
+    public string? Complemento { get; set; }
+
     [XmlElement("codigoCliente")]
     public string CodigoCliente { get; set; } = string.Empty;
 
     [XmlElement("codigoMetodoPago")]
     public int CodigoMetodoPago { get; set; }
 
+    [XmlElement("numeroTarjeta", IsNullable = true)]
+    public string? NumeroTarjeta { get; set; }
+
     [XmlElement("montoTotal")]
     public decimal MontoTotal { get; set; }
+
+    [XmlElement("montoTotalSujetoIva")]
+    public decimal MontoTotalSujetoIva { get; set; }
 
     [XmlElement("codigoMoneda")]
     public int CodigoMoneda { get; set; }
@@ -313,56 +358,35 @@ public sealed class FacturaCabeceraXml
     [XmlElement("montoTotalMoneda")]
     public decimal MontoTotalMoneda { get; set; }
 
-    [XmlElement("montoTotalSujetoIva")]
-    public decimal MontoTotalSujetoIva { get; set; }
+    [XmlElement("montoGiftCard", IsNullable = true)]
+    public decimal? MontoGiftCard { get; set; }
+
+    [XmlElement("descuentoAdicional", IsNullable = true)]
+    public decimal? DescuentoAdicional { get; set; }
+
+    [XmlElement("codigoExcepcion", IsNullable = true)]
+    public int? CodigoExcepcion { get; set; }
+
+    [XmlElement("cafc", IsNullable = true)]
+    public string? Cafc { get; set; }
+
+    [XmlElement("leyenda")]
+    public string Leyenda { get; set; } = string.Empty;
+
+    [XmlElement("usuario")]
+    public string Usuario { get; set; } = string.Empty;
 
     [XmlElement("codigoDocumentoSector")]
     public int CodigoDocumentoSector { get; set; }
-
-    [XmlElement("tipoFacturaDocumento")]
-    public int TipoFacturaDocumento { get; set; }
-
-    [XmlElement("codigoEmision")]
-    public int CodigoEmision { get; set; }
-
-    [XmlElement("montoGiftCard")]
-    public decimal? MontoGiftCard { get; set; }
-
-    [XmlElement("descuentoAdicional")]
-    public decimal? DescuentoAdicional { get; set; }
-
-    [XmlElement("codigoExcepcion")]
-    public string? CodigoExcepcion { get; set; }
-
-    [XmlElement("cafc")]
-    public string? Ccafc { get; set; }
-
-    [XmlElement("leyenda")]
-    public string? Leyenda { get; set; }
-
-    [XmlElement("usuario")]
-    public string? Usuario { get; set; }
-
-    [XmlElement("direccion")]
-    public string? Direccion { get; set; }
-
-    [XmlElement("complemento")]
-    public string? Complemento { get; set; }
 }
 
 public sealed class FacturaDetalleXml
 {
     [XmlElement("actividadEconomica")]
-    public int ActividadEconomica { get; set; }
+    public string ActividadEconomica { get; set; } = string.Empty;
 
     [XmlElement("codigoProductoSin")]
     public int CodigoProductoSin { get; set; }
-
-    [XmlElement("codigoUnidadMedida")]
-    public int CodigoUnidadMedida { get; set; }
-
-    [XmlElement("cantidad")]
-    public decimal Cantidad { get; set; }
 
     [XmlElement("codigoProducto")]
     public string CodigoProducto { get; set; } = string.Empty;
@@ -370,18 +394,24 @@ public sealed class FacturaDetalleXml
     [XmlElement("descripcion")]
     public string Descripcion { get; set; } = string.Empty;
 
+    [XmlElement("cantidad")]
+    public decimal Cantidad { get; set; }
+
+    [XmlElement("unidadMedida")]
+    public int UnidadMedida { get; set; }
+
     [XmlElement("precioUnitario")]
     public decimal PrecioUnitario { get; set; }
 
-    [XmlElement("montoDescuento")]
+    [XmlElement("montoDescuento", IsNullable = true)]
     public decimal? MontoDescuento { get; set; }
 
     [XmlElement("subTotal")]
     public decimal SubTotal { get; set; }
 
-    [XmlElement("numeroImei")]
-    public string? NumeroImei { get; set; }
-
-    [XmlElement("numeroSerie")]
+    [XmlElement("numeroSerie", IsNullable = true)]
     public string? NumeroSerie { get; set; }
+
+    [XmlElement("numeroImei", IsNullable = true)]
+    public string? NumeroImei { get; set; }
 }

@@ -6,6 +6,13 @@ public enum Ambiente
     Pruebas = 2
 }
 
+/// <summary>Versión de los servicios del SIAT usados en la llamada (v3 solo en piloto).</summary>
+public enum SiatVersion
+{
+    V2 = 2,
+    V3 = 3
+}
+
 public enum Modalidad
 {
     ElectronicaEnLinea = 1,

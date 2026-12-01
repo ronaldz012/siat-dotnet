@@ -18,6 +18,7 @@ public interface ISiatClient
         TRequest request,
         string token,
         Ambiente ambiente,
+        SiatVersion version,
         CancellationToken ct)
         where TRequest : class
         where TResponse : class;
@@ -27,6 +28,7 @@ public interface ISiatClient
         string xml,
         string token,
         Ambiente ambiente,
+        SiatVersion version,
         bool payloadOnly,
         CancellationToken ct)
         where TResponse : class;
@@ -56,6 +58,7 @@ public sealed class SiatHttpClient : ISiatClient
         TRequest request,
         string token,
         Ambiente ambiente,
+        SiatVersion version,
         CancellationToken ct)
         where TRequest : class
         where TResponse : class
@@ -64,6 +67,7 @@ public sealed class SiatHttpClient : ISiatClient
             SoapEnvelopeBuilder.BuildEnvelope(request),
             token,
             ambiente,
+            version,
             payloadOnly: false,
             ct);
 
@@ -72,12 +76,13 @@ public sealed class SiatHttpClient : ISiatClient
         string xml,
         string token,
         Ambiente ambiente,
+        SiatVersion version,
         bool payloadOnly,
         CancellationToken ct)
         where TResponse : class
     {
-        // El ambiente viene por parámetro (el SDK es stateless): decide la URL base.
-        var baseUrl = _options.GetBaseUrl(ambiente == Ambiente.Produccion ? "Produccion" : "Pruebas");
+        // El ambiente y la versión vienen por parámetro (el SDK es stateless): deciden la URL.
+        var baseUrl = _options.GetBaseUrl(ambiente, version);
         var url = $"{baseUrl}/{serviceName}";
 
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, url)

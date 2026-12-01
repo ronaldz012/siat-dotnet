@@ -36,6 +36,7 @@ public sealed class ObtenerCuisOperation
             soapRequest,
             token,
             request.Ambiente,
+            request.Version,
             ct);
 
         return MapearRespuesta(response);

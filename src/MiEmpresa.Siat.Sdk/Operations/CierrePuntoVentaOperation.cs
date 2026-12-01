@@ -29,7 +29,7 @@ public sealed class CierrePuntoVentaOperation(ISiatClient client)
         var xml = SoapEnvelopeBuilder.BuildEnvelope("cierrePuntoVenta", payload);
 
         var response = await client.PostSoapXmlAsync<CierrePuntoVentaSoapResponse>(
-            "FacturacionOperaciones", xml, token, request.Ambiente, payloadOnly: true, ct);
+            "FacturacionOperaciones", xml, token, request.Ambiente, request.Version, payloadOnly: true, ct);
 
         return new CierrePuntoVentaResponse
         {

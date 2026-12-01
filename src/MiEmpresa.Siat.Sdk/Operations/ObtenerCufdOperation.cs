@@ -37,6 +37,7 @@ public sealed class ObtenerCufdOperation
             soapRequest,
             token,
             request.Ambiente,
+            request.Version,
             ct);
 
         return MapearRespuesta(response);

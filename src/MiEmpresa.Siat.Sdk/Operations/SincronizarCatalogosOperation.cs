@@ -34,6 +34,7 @@ public sealed class SincronizarCatalogosOperation
             soapRequest,
             token,
             request.Ambiente,
+            request.Version,
             ct);
 
         return MapearRespuesta(response);

@@ -103,7 +103,7 @@ public sealed class SincronizarCatalogosEspecialesOperation(ISiatClient client)
         var xml = SoapEnvelopeBuilder.BuildEnvelope(operacion, ParametricaSolicitudSoap.From(request));
 
         return await client.PostSoapXmlAsync<TResponse>(
-            "FacturacionSincronizacion", xml, token, request.Ambiente, payloadOnly: true, ct);
+            "FacturacionSincronizacion", xml, token, request.Ambiente, request.Version, payloadOnly: true, ct);
     }
 
     private static List<SiatMensaje> Mensajes(IEnumerable<SiatMensajeSoap> mensajes) =>

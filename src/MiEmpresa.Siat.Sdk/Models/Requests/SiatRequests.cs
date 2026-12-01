@@ -14,6 +14,10 @@ public sealed record CuisRequest
     public required string CodigoSistema { get; init; }
     public required Ambiente Ambiente { get; init; }
     public required Modalidad Modalidad { get; init; }
+
+    /// <summary>Versión del servicio SIAT: v2 por defecto; v3 solo en piloto.</summary>
+    public SiatVersion Version { get; init; } = SiatVersion.V2;
+
     public int CodigoSucursal { get; init; } = 0;
     public int CodigoPuntoVenta { get; init; } = 0;
 }
@@ -25,6 +29,7 @@ public sealed record CufdRequest
     public required Ambiente Ambiente { get; init; }
     public required Modalidad Modalidad { get; init; }
     public required string Cuis { get; init; }
+    public SiatVersion Version { get; init; } = SiatVersion.V2;
     public int CodigoSucursal { get; init; } = 0;
     public int CodigoPuntoVenta { get; init; } = 0;
 }
@@ -52,10 +57,12 @@ public sealed record FacturaCabeceraRequest
     public required string Telefono { get; init; }
     public required int NumeroFactura { get; init; }
     public required string Cufd { get; init; }
+    public required string CufdCodigoControl { get; init; }
     public required string Cuis { get; init; }
     public required string CodigoSistema { get; init; }
     public required Ambiente Ambiente { get; init; }
     public required Modalidad Modalidad { get; init; }
+    public SiatVersion Version { get; init; } = SiatVersion.V2;
     public required int CodigoSucursal { get; init; }
     public required int CodigoPuntoVenta { get; init; }
     public required DateTime FechaEmision { get; init; }
@@ -74,7 +81,7 @@ public sealed record FacturaCabeceraRequest
     public required TipoEmision CodigoEmision { get; init; }
     public decimal? MontoGiftCard { get; init; }
     public decimal? DescuentoAdicional { get; init; }
-    public string? CodigoExcepcion { get; init; }
+    public int? CodigoExcepcion { get; init; }
     public string? Ccafc { get; init; }
     public string? Leyenda { get; init; }
     public string? Usuario { get; init; }
@@ -145,6 +152,7 @@ public sealed record EventoSignificativoRequest
     public required int CodigoEvento { get; init; }
     public required DateTime FechaHoraEvento { get; init; }
     public required string DescripcionEvento { get; init; }
+    public SiatVersion Version { get; init; } = SiatVersion.V2;
 }
 
 public sealed record SincronizacionRequest
@@ -154,6 +162,7 @@ public sealed record SincronizacionRequest
     public required Ambiente Ambiente { get; init; }
     public required Modalidad Modalidad { get; init; }
     public required string Cuis { get; init; }
+    public SiatVersion Version { get; init; } = SiatVersion.V2;
     public int CodigoSucursal { get; init; } = 0;
     public int CodigoPuntoVenta { get; init; } = 0;
 }
@@ -165,6 +174,7 @@ public sealed record ParametricaRequest
     public required string CodigoSistema { get; init; }
     public required string Cuis { get; init; }
     public required Ambiente Ambiente { get; init; }
+    public SiatVersion Version { get; init; } = SiatVersion.V2;
     public int CodigoSucursal { get; init; } = 0;
     public int CodigoPuntoVenta { get; init; } = 0;
 }
@@ -176,6 +186,7 @@ public sealed record PuntosVentaRequest
     public required string CodigoSistema { get; init; }
     public required string Cuis { get; init; }
     public required Ambiente Ambiente { get; init; }
+    public SiatVersion Version { get; init; } = SiatVersion.V2;
     public int CodigoSucursal { get; init; } = 0;
 }
 
@@ -187,6 +198,7 @@ public sealed record RegistroPuntoVentaRequest
     public required string Cuis { get; init; }
     public required Ambiente Ambiente { get; init; }
     public required Modalidad Modalidad { get; init; }
+    public SiatVersion Version { get; init; } = SiatVersion.V2;
     public required int CodigoSucursal { get; init; }
     public required int CodigoTipoPuntoVenta { get; init; }
     public required string NombrePuntoVenta { get; init; }
@@ -200,6 +212,7 @@ public sealed record CierrePuntoVentaRequest
     public required string CodigoSistema { get; init; }
     public required string Cuis { get; init; }
     public required Ambiente Ambiente { get; init; }
+    public SiatVersion Version { get; init; } = SiatVersion.V2;
     public required int CodigoSucursal { get; init; }
     public required int CodigoPuntoVenta { get; init; }
 }

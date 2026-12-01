@@ -33,6 +33,7 @@ public sealed class SincronizarParametricaOperation
             xml,
             token,
             request.Ambiente,
+            request.Version,
             payloadOnly: true,
             ct);
 

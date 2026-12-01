@@ -39,6 +39,7 @@ public sealed class RegistrarEventoOperation
             soapRequest,
             token,
             request.Ambiente,
+            request.Version,
             ct);
 
         return MapearRespuesta(response);

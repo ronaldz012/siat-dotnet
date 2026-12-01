@@ -32,7 +32,7 @@ public sealed class RegistroPuntoVentaOperation(ISiatClient client)
         var xml = SoapEnvelopeBuilder.BuildEnvelope("registroPuntoVenta", payload);
 
         var response = await client.PostSoapXmlAsync<RegistroPuntoVentaSoapResponse>(
-            "FacturacionOperaciones", xml, token, request.Ambiente, payloadOnly: true, ct);
+            "FacturacionOperaciones", xml, token, request.Ambiente, request.Version, payloadOnly: true, ct);
 
         return new RegistroPuntoVentaResponse
         {
